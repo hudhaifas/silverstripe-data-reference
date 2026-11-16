@@ -1,5 +1,6 @@
 <?php
 
+use SilverStripe\Forms\Validation\RequiredFieldsValidator;
 use SilverStripe\Control\Director;
 use SilverStripe\Forms\DateField;
 use SilverStripe\Forms\FieldList;
@@ -7,7 +8,6 @@ use SilverStripe\Forms\Form;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\HiddenField;
 use SilverStripe\Forms\NumericField;
-use SilverStripe\Forms\RequiredFields;
 use SilverStripe\Forms\TextField;
 use SilverStripe\Control\Controller;
 use SilverStripe\ORM\DataObject;
@@ -58,7 +58,7 @@ class ReferenceService
         );
 
         // Create Validators
-        $validator = new RequiredFields('Name');
+        $validator = new RequiredFieldsValidator('Name');
 
         return Form::create($this, 'Form_AddReference', $fields, $actions, $validator);
     }

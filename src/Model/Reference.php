@@ -11,6 +11,8 @@ use SilverStripe\ORM\DataObject;
 class Reference
         extends DataObject {
 
+    private static $table_name = 'Reference';
+
     private static $db = [
         'Name' => 'Varchar(255)',
         'Author' => 'Varchar(255)',

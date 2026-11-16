@@ -1,8 +1,8 @@
 <?php
 
+use SilverStripe\Core\Extension;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\GridField\GridFieldAddExistingAutocompleter;
-use SilverStripe\ORM\DataExtension;
 
 /**
  *
@@ -10,7 +10,7 @@ use SilverStripe\ORM\DataExtension;
  * @version 1.0, Apr 27, 2018 - 12:20:34 AM
  */
 class ReferenceExtension_Many
-        extends DataExtension {
+        extends Extension {
 
     private static $has_many = [
         'References' => Reference::class

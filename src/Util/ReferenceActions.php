@@ -112,20 +112,23 @@ class ReferenceActions {
 
     /** Runs a change on a record that the current member may edit */
     private static function change(string $class, int $id, callable $change) {
-        $takes = is_subclass_of($class, DataObject::class) && $class::has_extension(ReferenceExtension_Many::class);
-        $record = $takes ? DataObject::get($class)->byID($id) : null;
-        if (!$record || !$record->canView()) {
+        if (!is_subclass_of($class, DataObject::class) || !$class::has_extension(ReferenceExtension_Many::class)) {
             throw new ValidationException('No such record.');
         }
-        if (!$record->canEdit()) {
-            throw new ValidationException('The member may not edit this record.');
-        }
         $result = null;
-        DB::get_conn()->withTransaction(function () use ($class, $id, $record, $change, &$result) {
+        DB::get_conn()->withTransaction(function () use ($class, $id, $change, &$result) {
             // Two calls at once go one after the other: a write that changes nothing holds the record's row, or the whole
-            // database where it has no row locks, on every engine. It comes first, so that what is read next is up to date
+            // database where it has no row locks, on every engine. It comes first, so that the record, who may edit it and
+            // its references are read as they are now, and stay so
             $table = DataObject::getSchema()->baseDataTable($class);
             DB::prepared_query("UPDATE \"{$table}\" SET \"ClassName\" = \"ClassName\" WHERE \"ID\" = ?", [$id]);
+            $record = DataObject::get($class)->byID($id);
+            if (!$record || !$record->canView()) {
+                throw new ValidationException('No such record.');
+            }
+            if (!$record->canEdit()) {
+                throw new ValidationException('The member may not edit this record.');
+            }
             $result = $change($record);
         });
 

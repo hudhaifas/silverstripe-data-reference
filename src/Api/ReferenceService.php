@@ -42,7 +42,7 @@ class ReferenceService
     /// Forms
     public function Form_AddReference($ownerClass = null, $ownerID = null) {
         // Create fields
-        $fields = Reference::singleton()->scaffoldFormFields(['restrictFields' => Reference::editable_fields()]);
+        $fields = Reference::singleton()->scaffoldFormFields(['restrictFields' => Reference::config()->get('editable_fields')]);
         $fields->push(HiddenField::create('OwnerClass', 'OwnerClass', $ownerClass));
         $fields->push(HiddenField::create('OwnerID', 'OwnerID', $ownerID));
 

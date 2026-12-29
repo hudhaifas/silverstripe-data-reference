@@ -28,6 +28,8 @@ class Reference
         'Link' => 'Varchar(255)',
         'Date' => 'Date',
     ];
+    /** What whoever may edit the record may write: a new field stays out until it is named here */
+    private static $editable_fields = ['Name', 'Author', 'Edition', 'Publisher', 'Description', 'Details', 'Page', 'Link', 'Date'];
     private static $has_one = [
         'Objects' => DataObject::class,
     ];
@@ -54,7 +56,7 @@ class Reference
     public function fieldLabels($includerelations = true) {
         $labels = parent::fieldLabels($includerelations);
 
-        foreach (self::editable_fields() as $name) {
+        foreach (array_keys(self::$db) as $name) {
             $labels[$name] = _t('Reference.' . strtoupper($name), $name);
         }
 
@@ -63,11 +65,6 @@ class Reference
 
     public function getTitle() {
         return $this->Name;
-    }
-
-    /** The fields this module declares. One that a site adds to the model is not offered to whoever may edit the record */
-    public static function editable_fields(): array {
-        return array_keys(self::$db);
     }
 
     /** What a reference may say, whoever saves it. These rules are not asked of an old value that is not changed */

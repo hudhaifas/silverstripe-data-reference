@@ -66,7 +66,7 @@ class ReferenceActions {
 
     /** What a reference says, for one that says the same: no page is kept as 0 */
     private static function values(Reference $reference): array {
-        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, Reference::editable_fields());
+        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, Reference::config()->get('editable_fields'));
     }
 
     /** The fields of a reference among the values: text trimmed, and null where empty */
@@ -75,7 +75,7 @@ class ReferenceActions {
             is_array($value) => throw new ValidationException('Each field must be one value, not a list.'),
             is_string($value) => trim($value) === '' ? null : trim($value),
             default => $value,
-        }, array_intersect_key($values, array_flip(Reference::editable_fields())));
+        }, array_intersect_key($values, array_flip(Reference::config()->get('editable_fields'))));
     }
 
     /** Runs a change on a record that the current member may edit */

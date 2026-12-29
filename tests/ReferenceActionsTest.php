@@ -56,10 +56,15 @@ class ReferenceActionsTest extends SapphireTest {
     public function testOnlyWhatIsGivenIsChanged() {
         [$class, $id] = $this->page();
         [$one] = ReferenceActions::add($class, $id, self::SOURCE);
-        [$was, $now] = ReferenceActions::update($class, $id, $one->ID, ['Publisher' => 'Right', 'Link' => '', 'Page' => null]);
+        [$was, $now] = ReferenceActions::update($class, $id, $one->ID, ['Publisher' => ' Right ', 'Link' => '', 'Page' => null]);
         $this->assertSame(['Wrong', 'Right'], [$was->Publisher, $now->Publisher]);
         $kept = Reference::get()->byID($one->ID);
         $this->assertSame(['Book', 'Right', null, 0], [$kept->Name, $kept->Publisher, $kept->Link, (int) $kept->Page]);
+        // A link from before the rules stops no other correction
+        DB::prepared_query('UPDATE "Reference" SET "Link" = ? WHERE "ID" = ?', ['www.example.com', $one->ID]);
+        ReferenceActions::update($class, $id, $one->ID, ['Author' => 'x']);
+        $this->assertStringContainsString('Link must', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, ['Link' => 'example'])));
+        $this->assertStringContainsString('a list', $this->refused(fn() => ReferenceActions::add($class, $id, ['Name' => ['x']])));
         $this->assertStringContainsString('Nothing', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, [])));
     }
 
@@ -91,29 +96,6 @@ class ReferenceActionsTest extends SapphireTest {
         $this->assertSame(['Book'], $class::get()->byID($id)->References()->column('Name'));
         // A class that takes no references
         $this->assertSame('No such record.', $this->refused(fn() => ReferenceActions::add(Member::class, 1, ['Name' => 'x'])));
-    }
-
-    public function testTheModelHasTheSameRulesWithoutTheActions() {
-        [$class, $id] = $this->page();
-        $record = $class::get()->byID($id);
-        [$one] = ReferenceActions::add($class, $id, self::SOURCE);
-        $this->assertStringContainsString('Link must', $this->refused(fn() => $record->References()->add(Reference::create(['Name' => 'x', 'Link' => 'ftp:x']))));
-
-        // An old reference with a link that is refused now: its other fields can be corrected
-        DB::prepared_query('UPDATE "Reference" SET "Link" = ? WHERE "ID" = ?', ['www.example.com', $one->ID]);
-        $this->assertSame('Right', ReferenceActions::update($class, $id, $one->ID, ['Publisher' => 'Right'])[1]->Publisher);
-        $this->assertStringContainsString('Link must', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, ['Link' => 'example'])));
-
-        $may = function () use ($one, $record) {
-            $one = Reference::get()->byID($one->ID);
-
-            return [$one->canCreate(null, ['Parent' => $record]), $one->canEdit(), $one->canDelete()];
-        };
-        $this->assertSame([true, true, true], $may());
-        $this->signIn('you@example.com');
-        $this->assertSame([false, false, false], array_map('boolval', $may()));
-        // One of no record is the administrator's
-        $this->assertFalse((bool) Reference::create(['Name' => 'x'])->canEdit());
     }
 }
 

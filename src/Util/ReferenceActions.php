@@ -5,9 +5,8 @@ use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
 
 /**
- * The one way to add, correct and remove the references of a record, for whoever offers it (a page, a tool). What a reference
- * may say and who may change it are Reference's own rules: the current member is asked. Each change is saved whole or not at
- * all, and what is refused throws ValidationException.
+ * The references of a record: added, corrected and removed, for whoever offers it (a page, a tool). Whoever may edit the record
+ * may change its references: the current member is asked. Each change is saved whole or not at all, and what is refused throws ValidationException.
  */
 class ReferenceActions {
 
@@ -19,10 +18,9 @@ class ReferenceActions {
      * @return array [the reference, whether it was added]
      */
     public static function add(string $class, int $id, array $values): array {
-        $new = Reference::create()->update(self::fields($values));
-        $valid = $new->validate();
-        if (!$valid->isValid()) {
-            throw new ValidationException($valid);
+        $new = Reference::create(self::fields($values));
+        if (!$new->validate()->isValid()) {
+            throw new ValidationException($new->validate());
         }
 
         return self::change($class, $id, function ($record) use ($new) {
@@ -73,9 +71,13 @@ class ReferenceActions {
         return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, self::FIELDS);
     }
 
-    /** The fields of a reference among the values */
+    /** The fields of a reference among the values: text trimmed, and null where empty */
     private static function fields(array $values): array {
-        return array_intersect_key($values, array_flip(self::FIELDS));
+        return array_map(fn($value) => match (true) {
+            is_array($value) => throw new ValidationException('Each field must be one value, not a list.'),
+            is_string($value) => trim($value) === '' ? null : trim($value),
+            default => $value,
+        }, array_intersect_key($values, array_flip(self::FIELDS)));
     }
 
     /** Runs a change on a record that the current member may edit */
@@ -94,7 +96,7 @@ class ReferenceActions {
             if (!$record || !$record->canView()) {
                 throw new ValidationException('No such record.');
             }
-            if (!Reference::singleton()->canCreate(null, ['Parent' => $record])) {
+            if (!$record->canEdit()) {
                 throw new ValidationException('The member may not edit this record.');
             }
             $result = $change($record);

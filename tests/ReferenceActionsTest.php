@@ -52,7 +52,9 @@ class ReferenceActionsTest extends SapphireTest {
         $this->assertSame(['Added' => false, 'Reference' => $one], ReferenceActions::add($class, $id, self::SOURCE));
         // A zero is not a blank
         $this->assertTrue(ReferenceActions::add($class, $id, self::SOURCE + ['Details' => '0'])['Added']);
-        $this->assertEquals([$one, self::SOURCE + ['ID' => $one['ID'] + 1, 'Details' => '0']], ReferenceActions::of($class::get()->byID($id)));
+        $this->assertEquals([$one, self::SOURCE + ['ID' => $one['ID'] + 1, 'Details' => '0']], ReferenceActions::of($page = $class::get()->byID($id)));
+        // A page with no editor is hidden
+        $this->assertSame([], ReferenceActions::of($page->update(['EditorEmail' => null])));
     }
 
     public function testOnlyWhatIsGivenIsChanged() {
@@ -118,7 +120,7 @@ class ReferenceActionsTest_Page extends DataObject implements TestOnly {
     private static $extensions = [ReferenceExtension_Many::class];
 
     public function canView($member = null) {
-        return true;
+        return (bool) $this->EditorEmail;
     }
 
     public function canEdit($member = null) {

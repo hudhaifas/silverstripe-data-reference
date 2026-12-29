@@ -67,9 +67,11 @@ class ReferenceActions {
         });
     }
 
-    /** The references of a record the caller may show, oldest first */
+    /** The references of a record, oldest first: none where its page would not open for the current member */
     public static function of(DataObject $record): array {
-        return array_map([self::class, 'values'], $record->References()->sort('ID')->toArray());
+        $seen = $record->hasMethod('canPublicView') ? $record->canPublicView() : $record->canView();
+
+        return $seen ? array_map([self::class, 'values'], $record->References()->sort('ID')->toArray()) : [];
     }
 
     /** What a field takes, as JSON Schema: 'required' on the ones a new reference needs, and null for an empty one */

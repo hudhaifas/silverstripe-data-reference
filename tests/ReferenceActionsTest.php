@@ -47,53 +47,55 @@ class ReferenceActionsTest extends SapphireTest {
 
     public function testTheSameReferenceIsAddedOnce() {
         [$class, $id] = $this->page();
-        [$one, $added] = ReferenceActions::add($class, $id, self::SOURCE);
+        ['Added' => $added, 'Reference' => $one] = ReferenceActions::add($class, $id, self::SOURCE);
         $this->assertTrue($added);
-        [$same, $added] = ReferenceActions::add($class, $id, self::SOURCE);
-        $this->assertSame([(int) $one->ID, false], [(int) $same->ID, $added]);
+        $this->assertSame(['Added' => false, 'Reference' => $one], ReferenceActions::add($class, $id, self::SOURCE));
         // A zero is not a blank
-        $this->assertTrue(ReferenceActions::add($class, $id, self::SOURCE + ['Details' => '0'])[1]);
-        $this->assertSame(['0', null], $class::get()->byID($id)->References()->sort('ID', 'DESC')->column('Details'));
+        $this->assertTrue(ReferenceActions::add($class, $id, self::SOURCE + ['Details' => '0'])['Added']);
+        $this->assertEquals([$one, self::SOURCE + ['ID' => $one['ID'] + 1, 'Details' => '0']], ReferenceActions::of($page = $class::get()->byID($id)));
+        // A page with no editor is hidden
+        $this->assertSame([], ReferenceActions::of($page->update(['EditorEmail' => null])));
     }
 
     public function testOnlyWhatIsGivenIsChanged() {
         [$class, $id] = $this->page();
-        [$one] = ReferenceActions::add($class, $id, self::SOURCE);
-        [$was, $now] = ReferenceActions::update($class, $id, $one->ID, ['Publisher' => ' Right ', 'Link' => '', 'Page' => null]);
-        $this->assertSame(['Wrong', 'Right'], [$was->Publisher, $now->Publisher]);
-        $kept = Reference::get()->byID($one->ID);
+        ['Reference' => $one] = ReferenceActions::add($class, $id, self::SOURCE);
+        ['Was' => $was, 'Now' => $now] = ReferenceActions::update($class, $id, $one['ID'], ['Publisher' => ' Right ', 'Link' => '', 'Page' => null]);
+        $this->assertSame(['Wrong', 'Right'], [$was['Publisher'], $now['Publisher']]);
+        $kept = Reference::get()->byID($one['ID']);
         $this->assertSame(['Book', 'Right', null, 0], [$kept->Name, $kept->Publisher, $kept->Link, (int) $kept->Page]);
         // A link from before the rules stops no other correction
-        DB::prepared_query('UPDATE "Reference" SET "Link" = ? WHERE "ID" = ?', ['www.example.com', $one->ID]);
-        ReferenceActions::update($class, $id, $one->ID, ['Author' => 'x']);
-        $this->assertStringContainsString('Link must', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, ['Link' => 'example'])));
+        DB::prepared_query('UPDATE "Reference" SET "Link" = ? WHERE "ID" = ?', ['www.example.com', $one['ID']]);
+        ReferenceActions::update($class, $id, $one['ID'], ['Author' => 'x']);
+        $this->assertStringContainsString('Link must', $this->refused(fn() => ReferenceActions::update($class, $id, $one['ID'], ['Link' => 'example'])));
         $this->assertStringContainsString('a list', $this->refused(fn() => ReferenceActions::add($class, $id, ['Name' => ['x']])));
-        $this->assertStringContainsString('Nothing', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, [])));
+        $this->assertStringContainsString('Nothing', $this->refused(fn() => ReferenceActions::update($class, $id, $one['ID'], [])));
     }
 
     public function testAReferenceIsRemovedFromItsOwnRecordAlone() {
         [$class, $id] = $this->page();
-        [$one] = ReferenceActions::add($class, $id, self::SOURCE);
+        ['Reference' => $one] = ReferenceActions::add($class, $id, self::SOURCE);
         $other = $this->page()[1];
-        $this->assertStringContainsString('no reference', $this->refused(fn() => ReferenceActions::remove($class, $other, $one->ID)));
-        $this->assertSame('Book', ReferenceActions::remove($class, $id, $one->ID)->Name);
-        $this->assertNull(Reference::get()->byID($one->ID));
+        $this->assertStringContainsString('no reference', $this->refused(fn() => ReferenceActions::remove($class, $other, $one['ID'])));
+        $this->assertSame(['Removed' => $one], ReferenceActions::remove($class, $id, $one['ID']));
+        $this->assertNull(Reference::get()->byID($one['ID']));
     }
 
     public function testAFieldThatASiteAddsIsNotOffered() {
-        [$one] = ReferenceActions::add(...[...$this->page(), self::SOURCE + ['ReviewStatus' => 'Approved']]);
-        $this->assertNull(Reference::get()->byID($one->ID)->ReviewStatus);
+        ['Reference' => $one] = ReferenceActions::add(...[...$this->page(), self::SOURCE + ['ReviewStatus' => 'Approved']]);
+        $this->assertNull(Reference::get()->byID($one['ID'])->ReviewStatus);
+        $this->assertArrayNotHasKey('ReviewStatus', ReferenceActions::fields());
         $fields = ReferenceService::singleton()->Form_AddReference()->Fields();
         $this->assertSame([true, false], [(bool) $fields->dataFieldByName('Name'), (bool) $fields->dataFieldByName('ReviewStatus')]);
     }
 
     public function testOnlyWhoMayEditTheRecordChangesIt() {
         [$class, $id] = $this->page();
-        [$one] = ReferenceActions::add($class, $id, self::SOURCE);
+        ['Reference' => $one] = ReferenceActions::add($class, $id, self::SOURCE);
         $changes = [
             fn() => ReferenceActions::add($class, $id, ['Name' => 'x']),
-            fn() => ReferenceActions::update($class, $id, $one->ID, ['Name' => 'x']),
-            fn() => ReferenceActions::remove($class, $id, $one->ID),
+            fn() => ReferenceActions::update($class, $id, $one['ID'], ['Name' => 'x']),
+            fn() => ReferenceActions::remove($class, $id, $one['ID']),
         ];
         $this->signIn('you@example.com');
         foreach ($changes as $change) {
@@ -118,7 +120,7 @@ class ReferenceActionsTest_Page extends DataObject implements TestOnly {
     private static $extensions = [ReferenceExtension_Many::class];
 
     public function canView($member = null) {
-        return true;
+        return (bool) $this->EditorEmail;
     }
 
     public function canEdit($member = null) {

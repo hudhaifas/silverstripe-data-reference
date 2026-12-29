@@ -1,12 +1,8 @@
 <?php
 
-use SilverStripe\Core\Validation\FieldValidation\DateFieldValidator;
-use SilverStripe\Core\Validation\FieldValidation\IntFieldValidator;
-use SilverStripe\Core\Validation\FieldValidation\UrlFieldValidator;
 use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
-use SilverStripe\ORM\FieldType\DBInt;
 
 /**
  * The references of a record: added, corrected and removed, for whoever offers it (a page, a tool). Whoever may edit the record
@@ -14,18 +10,18 @@ use SilverStripe\ORM\FieldType\DBInt;
  */
 class ReferenceActions {
 
-    const FIELDS = ['Name', 'Author', 'Edition', 'Publisher', 'Description', 'Details', 'Page', 'Link', 'Date'];
-
     /**
      * Adds a reference, unless the record has one that says the same
      *
      * @return array [the reference, whether it was added]
      */
     public static function add(string $class, int $id, array $values): array {
-        $values = self::normalise($values + ['Name' => null]);
+        $new = Reference::create(self::fields($values));
+        if (!$new->validate()->isValid()) {
+            throw new ValidationException($new->validate());
+        }
 
-        return self::change($class, $id, function ($record) use ($values) {
-            $new = Reference::create($values);
+        return self::change($class, $id, function ($record) use ($new) {
             foreach ($record->References()->sort('ID') as $one) {
                 if (self::values($one) === self::values($new)) {
                     return [$one, false];
@@ -43,7 +39,7 @@ class ReferenceActions {
      * @return Reference[] [as it was, as it is now]
      */
     public static function update(string $class, int $id, int $referenceID, array $values): array {
-        $values = self::normalise($values);
+        $values = self::fields($values);
         if (!$values) {
             throw new ValidationException('Nothing to change: give a field of the reference.');
         }
@@ -70,44 +66,16 @@ class ReferenceActions {
 
     /** What a reference says, for one that says the same: no page is kept as 0 */
     private static function values(Reference $reference): array {
-        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, self::FIELDS);
+        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, Reference::config()->get('editable_fields'));
     }
 
-    /**
-     * The fields of a reference among the values, as they are saved: trimmed, and null where empty. Refuses what the model
-     * would take: a blank name, a page under 1, and a link that is not a web address, as the page shows it as a link. The
-     * sizes are the model's own check
-     */
-    public static function normalise(array $values): array {
-        $values = array_map(function ($value) {
-            $value = is_string($value) ? trim($value) : $value;
-
-            return $value === '' ? null : $value;
-        }, array_intersect_key($values, array_flip(self::FIELDS)));
-
-        // The model refuses these with an error that is not a ValidationException
-        foreach (array_diff_key($values, ['Page' => 1]) as $name => $value) {
-            if ($value !== null && !is_string($value)) {
-                throw new ValidationException("$name must be text.");
-            }
-        }
-        if (array_key_exists('Name', $values) && $values['Name'] === null) {
-            throw new ValidationException('Name must not be empty.');
-        }
-        if (isset($values['Page'])) {
-            $values['Page'] = DBInt::create('Page')->setValue($values['Page'])->getValue();
-        }
-        foreach ([
-            'Page must be a whole number, 1 or more.' => new IntFieldValidator('Page', $values['Page'] ?? null, 1),
-            'Link must be a web address that starts with http:// or https://, without spaces.' => new UrlFieldValidator('Link', $values['Link'] ?? null),
-            'Date must be a real day written as YYYY-MM-DD.' => new DateFieldValidator('Date', $values['Date'] ?? null),
-        ] as $message => $validator) {
-            if (!$validator->validate()->isValid()) {
-                throw new ValidationException($message);
-            }
-        }
-
-        return $values;
+    /** The fields of a reference among the values: text trimmed, and null where empty */
+    private static function fields(array $values): array {
+        return array_map(fn($value) => match (true) {
+            is_array($value) => throw new ValidationException('Each field must be one value, not a list.'),
+            is_string($value) => trim($value) === '' ? null : trim($value),
+            default => $value,
+        }, array_intersect_key($values, array_flip(Reference::config()->get('editable_fields'))));
     }
 
     /** Runs a change on a record that the current member may edit */

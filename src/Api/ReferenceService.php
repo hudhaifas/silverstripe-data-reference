@@ -2,13 +2,10 @@
 
 use SilverStripe\Forms\Validation\RequiredFieldsValidator;
 use SilverStripe\Control\Director;
-use SilverStripe\Forms\DateField;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\Form;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\HiddenField;
-use SilverStripe\Forms\NumericField;
-use SilverStripe\Forms\TextField;
 use SilverStripe\Control\Controller;
 
 /**
@@ -44,11 +41,10 @@ class ReferenceService
 
     /// Forms
     public function Form_AddReference($ownerClass = null, $ownerID = null) {
-        $items = self::get_add_items($ownerClass, $ownerID);
         // Create fields
-        $fields = new FieldList(
-                $items
-        );
+        $fields = Reference::singleton()->scaffoldFormFields(['restrictFields' => Reference::config()->get('editable_fields')]);
+        $fields->push(HiddenField::create('OwnerClass', 'OwnerClass', $ownerClass));
+        $fields->push(HiddenField::create('OwnerID', 'OwnerID', $ownerID));
 
         // Create action
         $actions = new FieldList(
@@ -66,25 +62,6 @@ class ReferenceService
         ReferenceActions::add((string) $data['OwnerClass'], (int) $data['OwnerID'], $form->getData());
 
         return $this->owner->redirectBack();
-    }
-
-    public static function get_add_items($ownerClass, $ownerID) {
-        // Create fields
-        $items = [];
-        $items[] = HiddenField::create('OwnerClass', 'OwnerClass', $ownerClass);
-        $items[] = HiddenField::create('OwnerID', 'OwnerID', $ownerID);
-
-        $items[] = TextField::create('Name', _t('Reference.NAME', 'Name'));
-        $items[] = TextField::create('Author', _t('Reference.AUTHOR', 'Author'));
-        $items[] = TextField::create('Edition', _t('Reference.EDITION', 'Edition'));
-        $items[] = TextField::create('Publisher', _t('Reference.PUBLISHER', 'Publisher'));
-        $items[] = TextField::create('Description', _t('Reference.DESCRIPTION', 'Description'));
-        $items[] = TextField::create('Details', _t('Reference.DETAILS', 'Details'));
-        $items[] = NumericField::create('Page', _t('Reference.PAGE', 'Page'));
-        $items[] = TextField::create('Link', _t('Reference.LINK', 'Link'));
-        $items[] = DateField::create('Date', _t('Reference.DATE', 'Date'));
-
-        return $items;
     }
 
 }

@@ -1,9 +1,11 @@
 <?php
 
+use SilverStripe\Core\Extension;
 use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Dev\TestOnly;
 use SilverStripe\ORM\DataObject;
+use SilverStripe\ORM\DB;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 
@@ -11,6 +13,8 @@ use SilverStripe\Security\Security;
 class ReferenceActionsTest extends SapphireTest {
 
     protected static $extra_dataobjects = [ReferenceActionsTest_Page::class];
+
+    protected static $required_extensions = [Reference::class => [ReferenceActionsTest_Review::class]];
 
     private const SOURCE = ['Name' => 'Book', 'Publisher' => 'Wrong', 'Link' => 'https://example.com/a', 'Page' => 3];
 
@@ -55,10 +59,15 @@ class ReferenceActionsTest extends SapphireTest {
     public function testOnlyWhatIsGivenIsChanged() {
         [$class, $id] = $this->page();
         [$one] = ReferenceActions::add($class, $id, self::SOURCE);
-        [$was, $now] = ReferenceActions::update($class, $id, $one->ID, ['Publisher' => 'Right', 'Link' => '', 'Page' => null]);
+        [$was, $now] = ReferenceActions::update($class, $id, $one->ID, ['Publisher' => ' Right ', 'Link' => '', 'Page' => null]);
         $this->assertSame(['Wrong', 'Right'], [$was->Publisher, $now->Publisher]);
         $kept = Reference::get()->byID($one->ID);
         $this->assertSame(['Book', 'Right', null, 0], [$kept->Name, $kept->Publisher, $kept->Link, (int) $kept->Page]);
+        // A link from before the rules stops no other correction
+        DB::prepared_query('UPDATE "Reference" SET "Link" = ? WHERE "ID" = ?', ['www.example.com', $one->ID]);
+        ReferenceActions::update($class, $id, $one->ID, ['Author' => 'x']);
+        $this->assertStringContainsString('Link must', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, ['Link' => 'example'])));
+        $this->assertStringContainsString('a list', $this->refused(fn() => ReferenceActions::add($class, $id, ['Name' => ['x']])));
         $this->assertStringContainsString('Nothing', $this->refused(fn() => ReferenceActions::update($class, $id, $one->ID, [])));
     }
 
@@ -69,6 +78,13 @@ class ReferenceActionsTest extends SapphireTest {
         $this->assertStringContainsString('no reference', $this->refused(fn() => ReferenceActions::remove($class, $other, $one->ID)));
         $this->assertSame('Book', ReferenceActions::remove($class, $id, $one->ID)->Name);
         $this->assertNull(Reference::get()->byID($one->ID));
+    }
+
+    public function testAFieldThatASiteAddsIsNotOffered() {
+        [$one] = ReferenceActions::add(...[...$this->page(), self::SOURCE + ['ReviewStatus' => 'Approved']]);
+        $this->assertNull(Reference::get()->byID($one->ID)->ReviewStatus);
+        $fields = ReferenceService::singleton()->Form_AddReference()->Fields();
+        $this->assertSame([true, false], [(bool) $fields->dataFieldByName('Name'), (bool) $fields->dataFieldByName('ReviewStatus')]);
     }
 
     public function testOnlyWhoMayEditTheRecordChangesIt() {
@@ -110,4 +126,9 @@ class ReferenceActionsTest_Page extends DataObject implements TestOnly {
 
         return $member && $member->Email === $this->EditorEmail;
     }
+}
+
+class ReferenceActionsTest_Review extends Extension implements TestOnly {
+
+    private static $db = ['ReviewStatus' => 'Varchar'];
 }

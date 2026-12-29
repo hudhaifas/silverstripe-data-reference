@@ -1,5 +1,9 @@
 <?php
 
+use SilverStripe\Core\Validation\FieldValidation\DateFieldValidator;
+use SilverStripe\Core\Validation\FieldValidation\IntFieldValidator;
+use SilverStripe\Core\Validation\FieldValidation\UrlFieldValidator;
+use SilverStripe\Core\Validation\ValidationResult;
 use SilverStripe\Forms\TextField;
 use SilverStripe\ORM\DataObject;
 
@@ -24,6 +28,8 @@ class Reference
         'Link' => 'Varchar(255)',
         'Date' => 'Date',
     ];
+    /** What whoever may edit the record may write: a new field stays out until it is named here */
+    private static $editable_fields = ['Name', 'Author', 'Edition', 'Publisher', 'Description', 'Details', 'Page', 'Link', 'Date'];
     private static $has_one = [
         'Objects' => DataObject::class,
     ];
@@ -50,20 +56,35 @@ class Reference
     public function fieldLabels($includerelations = true) {
         $labels = parent::fieldLabels($includerelations);
 
-        $labels['Name'] = _t('Reference.NAME', 'Name');
-        $labels['Author'] = _t('Reference.AUTHOR', 'Author');
-        $labels['Edition'] = _t('Reference.EDITION', 'Edition');
-        $labels['Publisher'] = _t('Reference.PUBLISHER', 'Publisher');
-        $labels['Description'] = _t('Reference.DESCRIPTION', 'Description');
-        $labels['Page'] = _t('Reference.PAGE', 'Page');
-        $labels['Link'] = _t('Reference.LINK', 'Link');
-        $labels['Date'] = _t('Reference.DATE', 'Date');
+        foreach (array_keys(self::$db) as $name) {
+            $labels[$name] = _t('Reference.' . strtoupper($name), $name);
+        }
 
         return $labels;
     }
 
     public function getTitle() {
         return $this->Name;
+    }
+
+    /** What a reference may say, whoever saves it. These rules are not asked of an old value that is not changed */
+    public function validate(): ValidationResult {
+        $result = ValidationResult::create();
+        $page = $this->dbObject('Page')->getValue();
+        foreach ([
+            'Name must not be empty.' => trim((string) $this->Name) !== '',
+            'Page must be a whole number, 1 or more.' => (new IntFieldValidator('Page', $page, 1))->validate()->isValid(),
+            'Link must be a web address that starts with http:// or https://, without spaces.' => (new UrlFieldValidator('Link', $this->Link))->validate()->isValid(),
+            'Date must be a real day written as YYYY-MM-DD.' => (new DateFieldValidator('Date', $this->Date))->validate()->isValid(),
+        ] as $message => $valid) {
+            $name = strtok($message, ' ');
+            if (!$valid && (!$this->isInDB() || $this->isChanged($name, self::CHANGE_VALUE))) {
+                $result->addFieldError($name, $message);
+            }
+        }
+
+        // The framework's own check stops with an error on a date that does not exist
+        return $result->isValid() ? parent::validate() : $result;
     }
 
 }

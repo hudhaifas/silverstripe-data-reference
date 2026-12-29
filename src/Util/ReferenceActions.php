@@ -3,74 +3,103 @@
 use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
+use SilverStripe\ORM\FieldType\DBInt;
+use SilverStripe\ORM\FieldType\DBVarchar;
 
 /**
  * The references of a record: added, corrected and removed, for whoever offers it (a page, a tool). Whoever may edit the record
  * may change its references: the current member is asked. Each change is saved whole or not at all, and what is refused throws ValidationException.
+ * Values come in as fields() describes them, and every answer is plain data, ready for JSON.
  */
 class ReferenceActions {
 
     /**
      * Adds a reference, unless the record has one that says the same
      *
-     * @return array [the reference, whether it was added]
+     * @return array ['Added' => whether it was added, 'Reference' => its values]
      */
     public static function add(string $class, int $id, array $values): array {
-        $new = Reference::create(self::fields($values));
+        $new = Reference::create(self::given($values));
         if (!$new->validate()->isValid()) {
             throw new ValidationException($new->validate());
         }
 
         return self::change($class, $id, function ($record) use ($new) {
             foreach ($record->References()->sort('ID') as $one) {
-                if (self::values($one) === self::values($new)) {
-                    return [$one, false];
+                if (['ID' => 0] + self::values($one) === self::values($new)) {
+                    return ['Added' => false, 'Reference' => self::values($one)];
                 }
             }
             $record->References()->add($new);
 
-            return [$new, true];
+            return ['Added' => true, 'Reference' => self::values($new)];
         });
     }
 
     /**
      * Changes the values given, and no other; an empty one clears its field
      *
-     * @return Reference[] [as it was, as it is now]
+     * @return array ['Was' => its values, 'Now' => its values]
      */
     public static function update(string $class, int $id, int $referenceID, array $values): array {
-        $values = self::fields($values);
+        $values = self::given($values);
         if (!$values) {
             throw new ValidationException('Nothing to change: give a field of the reference.');
         }
 
         return self::change($class, $id, function ($record) use ($referenceID, $values) {
             $reference = self::one($record, $referenceID);
-            $was = $reference->duplicate(false);
+            $was = self::values($reference);
             $reference->update($values)->write();
 
-            return [$was, $reference];
+            return ['Was' => $was, 'Now' => self::values($reference)];
         });
     }
 
-    /** Deletes a reference: what it was, no longer saved */
-    public static function remove(string $class, int $id, int $referenceID): Reference {
+    /** Deletes a reference: ['Removed' => what its values were] */
+    public static function remove(string $class, int $id, int $referenceID): array {
         return self::change($class, $id, function ($record) use ($referenceID) {
             $reference = self::one($record, $referenceID);
-            $was = $reference->duplicate(false);
+            $was = self::values($reference);
             $reference->delete();
 
-            return $was;
+            return ['Removed' => $was];
         });
     }
 
-    /** What a reference says, for one that says the same: no page is kept as 0 */
+    /** The references of a record the caller may show, oldest first */
+    public static function of(DataObject $record): array {
+        return array_map([self::class, 'values'], $record->References()->sort('ID')->toArray());
+    }
+
+    /** What a field takes, as JSON Schema: 'required' on the ones a new reference needs, and null for an empty one */
+    public static function fields(bool $new = true): array {
+        $fields = [];
+        foreach (Reference::config()->get('editable_fields') as $name) {
+            $field = Reference::singleton()->dbObject($name);
+            $fields[$name] = match (true) {
+                $field instanceof DBInt => ['type' => ['integer', 'null'], 'minimum' => 1],
+                $field instanceof DBVarchar => ['type' => ['string', 'null'], 'maxLength' => $field->getSize()],
+                default => ['type' => ['string', 'null']],
+            };
+        }
+        $fields['Name'] = ['type' => 'string', 'required' => $new, 'minLength' => 1] + $fields['Name'];
+
+        return $fields;
+    }
+
+    /** The ID and the fields of a reference that say something: no page is kept as 0 */
     private static function values(Reference $reference): array {
-        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, Reference::config()->get('editable_fields'));
+        $values = ['ID' => (int) $reference->ID];
+        foreach (Reference::config()->get('editable_fields') as $name) {
+            $values[$name] = $name === 'Page' ? ((int) $reference->Page ?: null) : (string) $reference->$name;
+        }
+
+        return array_filter($values, fn($value) => $value !== null && $value !== '');
     }
 
     /** The fields of a reference among the values: text trimmed, and null where empty */
-    private static function fields(array $values): array {
+    private static function given(array $values): array {
         return array_map(fn($value) => match (true) {
             is_array($value) => throw new ValidationException('Each field must be one value, not a list.'),
             is_string($value) => trim($value) === '' ? null : trim($value),

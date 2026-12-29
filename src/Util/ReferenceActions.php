@@ -1,8 +1,12 @@
 <?php
 
+use SilverStripe\Core\Validation\FieldValidation\DateFieldValidator;
+use SilverStripe\Core\Validation\FieldValidation\IntFieldValidator;
+use SilverStripe\Core\Validation\FieldValidation\UrlFieldValidator;
 use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
+use SilverStripe\ORM\FieldType\DBInt;
 use SilverStripe\Security\Member;
 
 /**
@@ -19,9 +23,10 @@ class ReferenceActions {
      * @return array [the reference, whether it was added]
      */
     public static function add(string $class, int $id, ?Member $member, array $values): array {
-        $new = Reference::create(array_filter(self::checked(['Name' => $values['Name'] ?? ''] + $values)));
+        $values = self::normalise($values + ['Name' => null]);
 
-        return self::change($class, $id, $member, function ($record) use ($new) {
+        return self::change($class, $id, $member, function ($record) use ($values) {
+            $new = $record->References()->dataClass()::create($values);
             foreach ($record->References()->sort('ID') as $one) {
                 if (self::values($one) === self::values($new)) {
                     return [$one, false];
@@ -39,7 +44,7 @@ class ReferenceActions {
      * @return Reference[] [as it was, as it is now]
      */
     public static function update(string $class, int $id, ?Member $member, int $referenceID, array $values): array {
-        $values = self::checked($values);
+        $values = self::normalise($values);
         if (!$values) {
             throw new ValidationException('Nothing to change: give a field of the reference.');
         }
@@ -48,7 +53,7 @@ class ReferenceActions {
             $reference = self::one($record, $referenceID);
             $was = $reference->duplicate(false);
             foreach ($values as $name => $value) {
-                $reference->$name = $value === '' ? null : $value;
+                $reference->$name = $value;
             }
             $reference->write();
 
@@ -67,25 +72,43 @@ class ReferenceActions {
         });
     }
 
-    /** What a reference says */
+    /** What a reference says, for one that says the same: no page is kept as 0 */
     private static function values(Reference $reference): array {
-        return array_map(fn($name) => (string) ($reference->$name ?: ''), self::FIELDS);
+        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, self::FIELDS);
     }
 
-    /** The fields of a reference among the values, trimmed */
-    private static function checked(array $values): array {
-        $values = array_map(fn($value) => is_string($value) ? trim($value) : $value, array_intersect_key($values, array_flip(self::FIELDS)));
-        if (array_key_exists('Name', $values) && (string) $values['Name'] === '') {
+    /**
+     * The fields of a reference among the values, as they are saved: trimmed, and null where empty. Refuses what the model
+     * would take: a blank name, a page under 1, and a link that is not a web address, as the page shows it as a link. The
+     * sizes are the model's own check
+     */
+    public static function normalise(array $values): array {
+        $values = array_map(function ($value) {
+            $value = is_string($value) ? trim($value) : $value;
+
+            return $value === '' ? null : $value;
+        }, array_intersect_key($values, array_flip(self::FIELDS)));
+
+        // The model refuses these with an error that is not a ValidationException
+        foreach (array_diff_key($values, ['Page' => 1]) as $name => $value) {
+            if ($value !== null && !is_string($value)) {
+                throw new ValidationException("$name must be text.");
+            }
+        }
+        if (array_key_exists('Name', $values) && $values['Name'] === null) {
             throw new ValidationException('Name must not be empty.');
         }
-        // The page shows it as a link, so nothing but a web address
-        $link = (string) ($values['Link'] ?? '');
-        if ($link !== '' && (!preg_match('~^https?://[^\s\p{Cc}]+$~iuD', $link) || !parse_url($link, PHP_URL_HOST))) {
-            throw new ValidationException('Link must be a web address that starts with http:// or https://, without spaces.');
+        if (isset($values['Page'])) {
+            $values['Page'] = DBInt::create('Page')->setValue($values['Page'])->getValue();
         }
-        $date = (string) ($values['Date'] ?? '');
-        if ($date !== '' && (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $part) || !checkdate((int) $part[2], (int) $part[3], (int) $part[1]))) {
-            throw new ValidationException('Date must be a real day written as YYYY-MM-DD.');
+        foreach ([
+            'Page must be a whole number, 1 or more.' => new IntFieldValidator('Page', $values['Page'] ?? null, 1),
+            'Link must be a web address that starts with http:// or https://, without spaces.' => new UrlFieldValidator('Link', $values['Link'] ?? null),
+            'Date must be a real day written as YYYY-MM-DD.' => new DateFieldValidator('Date', $values['Date'] ?? null),
+        ] as $message => $validator) {
+            if (!$validator->validate()->isValid()) {
+                throw new ValidationException($message);
+            }
         }
 
         return $values;
@@ -93,14 +116,16 @@ class ReferenceActions {
 
     /** Runs a change on a record the member may edit */
     private static function change(string $class, int $id, ?Member $member, callable $change) {
-        if (!is_subclass_of($class, DataObject::class) || !DataObject::getSchema()->hasManyComponent($class, 'References')) {
+        $related = is_subclass_of($class, DataObject::class) ? DataObject::getSchema()->hasManyComponent($class, 'References') : null;
+        if (!$related || !is_a($related, Reference::class, true)) {
             throw new ValidationException('No such record.');
         }
         $result = null;
         DB::get_conn()->withTransaction(function () use ($class, $id, $member, $change, &$result) {
-            // The record's row is held, so two calls at once are one after the other
+            // Two calls at once go one after the other: a write that changes nothing holds the record's row, or the whole
+            // database where it has no row locks, on every engine
             $table = DataObject::getSchema()->baseDataTable($class);
-            DB::prepared_query("SELECT \"ID\" FROM \"{$table}\" WHERE \"ID\" = ? FOR UPDATE", [$id]);
+            DB::prepared_query("UPDATE \"{$table}\" SET \"ClassName\" = \"ClassName\" WHERE \"ID\" = ?", [$id]);
             $record = DataObject::get($class)->byID($id);
             if (!$record || !$record->canView($member)) {
                 throw new ValidationException('No such record.');

@@ -1,5 +1,6 @@
 <?php
 
+use SilverStripe\Core\Extension;
 use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Dev\TestOnly;
@@ -12,6 +13,8 @@ use SilverStripe\Security\Security;
 class ReferenceActionsTest extends SapphireTest {
 
     protected static $extra_dataobjects = [ReferenceActionsTest_Page::class];
+
+    protected static $required_extensions = [Reference::class => [ReferenceActionsTest_Review::class]];
 
     private const SOURCE = ['Name' => 'Book', 'Publisher' => 'Wrong', 'Link' => 'https://example.com/a', 'Page' => 3];
 
@@ -77,6 +80,13 @@ class ReferenceActionsTest extends SapphireTest {
         $this->assertNull(Reference::get()->byID($one->ID));
     }
 
+    public function testAFieldThatASiteAddsIsNotOffered() {
+        [$one] = ReferenceActions::add(...[...$this->page(), self::SOURCE + ['ReviewStatus' => 'Approved']]);
+        $this->assertNull(Reference::get()->byID($one->ID)->ReviewStatus);
+        $fields = ReferenceService::singleton()->Form_AddReference()->Fields();
+        $this->assertSame([true, false], [(bool) $fields->dataFieldByName('Name'), (bool) $fields->dataFieldByName('ReviewStatus')]);
+    }
+
     public function testOnlyWhoMayEditTheRecordChangesIt() {
         [$class, $id] = $this->page();
         [$one] = ReferenceActions::add($class, $id, self::SOURCE);
@@ -116,4 +126,9 @@ class ReferenceActionsTest_Page extends DataObject implements TestOnly {
 
         return $member && $member->Email === $this->EditorEmail;
     }
+}
+
+class ReferenceActionsTest_Review extends Extension implements TestOnly {
+
+    private static $db = ['ReviewStatus' => 'Varchar'];
 }

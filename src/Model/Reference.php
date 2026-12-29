@@ -54,7 +54,7 @@ class Reference
     public function fieldLabels($includerelations = true) {
         $labels = parent::fieldLabels($includerelations);
 
-        foreach (array_keys(self::$db) as $name) {
+        foreach (self::editable_fields() as $name) {
             $labels[$name] = _t('Reference.' . strtoupper($name), $name);
         }
 
@@ -65,7 +65,12 @@ class Reference
         return $this->Name;
     }
 
-    /** What a reference may say, whoever saves it. An old value that is not changed is not checked */
+    /** The fields this module declares. One that a site adds to the model is not offered to whoever may edit the record */
+    public static function editable_fields(): array {
+        return array_keys(self::$db);
+    }
+
+    /** What a reference may say, whoever saves it. These rules are not asked of an old value that is not changed */
     public function validate(): ValidationResult {
         $result = ValidationResult::create();
         $page = $this->dbObject('Page')->getValue();

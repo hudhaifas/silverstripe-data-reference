@@ -10,7 +10,6 @@ use SilverStripe\Forms\HiddenField;
 use SilverStripe\Forms\NumericField;
 use SilverStripe\Forms\TextField;
 use SilverStripe\Control\Controller;
-use SilverStripe\ORM\DataObject;
 
 /**
  *
@@ -64,14 +63,7 @@ class ReferenceService
     }
 
     public function doAddReference($data, $form) {
-        $reference = new Reference();
-        $form->saveInto($reference);
-        $reference->write();
-
-        $ownerClass = $data['OwnerClass'];
-        $ownerID = $data['OwnerID'];
-        $owner = DataObject::get_by_id($ownerClass, $ownerID);
-        $owner->References()->add($reference);
+        ReferenceActions::add((string) $data['OwnerClass'], (int) $data['OwnerID'], $form->getData());
 
         return $this->owner->redirectBack();
     }

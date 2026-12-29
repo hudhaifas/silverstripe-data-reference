@@ -41,11 +41,10 @@ class ReferenceService
 
     /// Forms
     public function Form_AddReference($ownerClass = null, $ownerID = null) {
-        $items = self::get_add_items($ownerClass, $ownerID);
         // Create fields
-        $fields = new FieldList(
-                $items
-        );
+        $fields = Reference::singleton()->scaffoldFormFields(['ignoreFields' => ['Objects']]);
+        $fields->push(HiddenField::create('OwnerClass', 'OwnerClass', $ownerClass));
+        $fields->push(HiddenField::create('OwnerID', 'OwnerID', $ownerID));
 
         // Create action
         $actions = new FieldList(
@@ -63,20 +62,6 @@ class ReferenceService
         ReferenceActions::add((string) $data['OwnerClass'], (int) $data['OwnerID'], $form->getData());
 
         return $this->owner->redirectBack();
-    }
-
-    public static function get_add_items($ownerClass, $ownerID) {
-        // Create fields
-        $items = [];
-        $items[] = HiddenField::create('OwnerClass', 'OwnerClass', $ownerClass);
-        $items[] = HiddenField::create('OwnerID', 'OwnerID', $ownerID);
-
-        $reference = Reference::singleton();
-        foreach (ReferenceActions::FIELDS as $name) {
-            $items[] = $reference->dbObject($name)->scaffoldFormField($reference->fieldLabel($name));
-        }
-
-        return $items;
     }
 
 }

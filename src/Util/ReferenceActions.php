@@ -10,8 +10,6 @@ use SilverStripe\ORM\DB;
  */
 class ReferenceActions {
 
-    const FIELDS = ['Name', 'Author', 'Edition', 'Publisher', 'Description', 'Details', 'Page', 'Link', 'Date'];
-
     /**
      * Adds a reference, unless the record has one that says the same
      *
@@ -68,7 +66,7 @@ class ReferenceActions {
 
     /** What a reference says, for one that says the same: no page is kept as 0 */
     private static function values(Reference $reference): array {
-        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, self::FIELDS);
+        return array_map(fn($name) => $name === 'Page' ? (int) $reference->Page : (string) $reference->$name, array_keys(Reference::config()->get('db')));
     }
 
     /** The fields of a reference among the values: text trimmed, and null where empty */
@@ -77,7 +75,7 @@ class ReferenceActions {
             is_array($value) => throw new ValidationException('Each field must be one value, not a list.'),
             is_string($value) => trim($value) === '' ? null : trim($value),
             default => $value,
-        }, array_intersect_key($values, array_flip(self::FIELDS)));
+        }, array_intersect_key($values, Reference::config()->get('db')));
     }
 
     /** Runs a change on a record that the current member may edit */

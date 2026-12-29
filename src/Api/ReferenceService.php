@@ -11,7 +11,6 @@ use SilverStripe\Forms\NumericField;
 use SilverStripe\Forms\TextField;
 use SilverStripe\Control\Controller;
 use SilverStripe\Core\Validation\ValidationException;
-use SilverStripe\Security\Security;
 
 /**
  *
@@ -66,7 +65,7 @@ class ReferenceService
 
     public function doAddReference($data, $form) {
         try {
-            ReferenceActions::add((string) $data['OwnerClass'], (int) $data['OwnerID'], Security::getCurrentUser(), $form->getData());
+            ReferenceActions::add((string) $data['OwnerClass'], (int) $data['OwnerID'], $form->getData());
         } catch (ValidationException $e) {
             $form->sessionError($e->getMessage());
         }

@@ -7,11 +7,10 @@ use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
 use SilverStripe\ORM\FieldType\DBInt;
-use SilverStripe\Security\Member;
 
 /**
- * The references of a record: added, corrected and removed, for whoever offers it (a page, a tool). Who may edit the record
- * may change its references. Each change is saved whole or not at all, and what is refused throws ValidationException.
+ * The references of a record: added, corrected and removed, for whoever offers it (a page, a tool). Whoever may edit the record
+ * may change its references: the current member is asked. Each change is saved whole or not at all, and what is refused throws ValidationException.
  */
 class ReferenceActions {
 
@@ -22,11 +21,11 @@ class ReferenceActions {
      *
      * @return array [the reference, whether it was added]
      */
-    public static function add(string $class, int $id, ?Member $member, array $values): array {
+    public static function add(string $class, int $id, array $values): array {
         $values = self::normalise($values + ['Name' => null]);
 
-        return self::change($class, $id, $member, function ($record) use ($values) {
-            $new = $record->References()->dataClass()::create($values);
+        return self::change($class, $id, function ($record) use ($values) {
+            $new = Reference::create($values);
             foreach ($record->References()->sort('ID') as $one) {
                 if (self::values($one) === self::values($new)) {
                     return [$one, false];
@@ -43,27 +42,24 @@ class ReferenceActions {
      *
      * @return Reference[] [as it was, as it is now]
      */
-    public static function update(string $class, int $id, ?Member $member, int $referenceID, array $values): array {
+    public static function update(string $class, int $id, int $referenceID, array $values): array {
         $values = self::normalise($values);
         if (!$values) {
             throw new ValidationException('Nothing to change: give a field of the reference.');
         }
 
-        return self::change($class, $id, $member, function ($record) use ($referenceID, $values) {
+        return self::change($class, $id, function ($record) use ($referenceID, $values) {
             $reference = self::one($record, $referenceID);
             $was = $reference->duplicate(false);
-            foreach ($values as $name => $value) {
-                $reference->$name = $value;
-            }
-            $reference->write();
+            $reference->update($values)->write();
 
             return [$was, $reference];
         });
     }
 
     /** Deletes a reference: what it was, no longer saved */
-    public static function remove(string $class, int $id, ?Member $member, int $referenceID): Reference {
-        return self::change($class, $id, $member, function ($record) use ($referenceID) {
+    public static function remove(string $class, int $id, int $referenceID): Reference {
+        return self::change($class, $id, function ($record) use ($referenceID) {
             $reference = self::one($record, $referenceID);
             $was = $reference->duplicate(false);
             $reference->delete();
@@ -114,25 +110,22 @@ class ReferenceActions {
         return $values;
     }
 
-    /** Runs a change on a record the member may edit */
-    private static function change(string $class, int $id, ?Member $member, callable $change) {
-        $related = is_subclass_of($class, DataObject::class) ? DataObject::getSchema()->hasManyComponent($class, 'References') : null;
-        if (!$related || !is_a($related, Reference::class, true)) {
+    /** Runs a change on a record that the current member may edit */
+    private static function change(string $class, int $id, callable $change) {
+        $takes = is_subclass_of($class, DataObject::class) && $class::has_extension(ReferenceExtension_Many::class);
+        $record = $takes ? DataObject::get($class)->byID($id) : null;
+        if (!$record || !$record->canView()) {
             throw new ValidationException('No such record.');
         }
+        if (!$record->canEdit()) {
+            throw new ValidationException('The member may not edit this record.');
+        }
         $result = null;
-        DB::get_conn()->withTransaction(function () use ($class, $id, $member, $change, &$result) {
+        DB::get_conn()->withTransaction(function () use ($class, $id, $record, $change, &$result) {
             // Two calls at once go one after the other: a write that changes nothing holds the record's row, or the whole
-            // database where it has no row locks, on every engine
+            // database where it has no row locks, on every engine. It comes first, so that what is read next is up to date
             $table = DataObject::getSchema()->baseDataTable($class);
             DB::prepared_query("UPDATE \"{$table}\" SET \"ClassName\" = \"ClassName\" WHERE \"ID\" = ?", [$id]);
-            $record = DataObject::get($class)->byID($id);
-            if (!$record || !$record->canView($member)) {
-                throw new ValidationException('No such record.');
-            }
-            if (!$record->canEdit($member)) {
-                throw new ValidationException('The member may not edit this record.');
-            }
             $result = $change($record);
         });
 
